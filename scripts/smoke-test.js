@@ -101,8 +101,13 @@ try {
 } catch (e) {
   console.error(e); failures++;
 } finally {
-  hub.kill();
-  fs.rmSync(tmp, { recursive: true, force: true });
+  // Windows keeps the temp folder locked until the hub process has really exited.
+  if (hub.exitCode === null && hub.signalCode === null) {
+    const exited = new Promise((r) => hub.once('exit', r));
+    hub.kill();
+    await Promise.race([exited, sleep(5000)]);
+  }
+  fs.rmSync(tmp, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
   console.log(failures ? `\n${failures} check(s) failed` : '\nAll checks passed');
   process.exit(failures ? 1 : 0);
 }
