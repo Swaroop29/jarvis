@@ -19,8 +19,21 @@ if (fs.existsSync(envFile)) {
   }
 }
 
+const isObj = (v) => v && typeof v === 'object' && !Array.isArray(v);
+function deepMerge(base, over) {
+  const out = { ...base };
+  for (const [k, v] of Object.entries(over ?? {})) out[k] = isObj(v) && isObj(base[k]) ? deepMerge(base[k], v) : v;
+  return out;
+}
+
+// Reads config/<name>, then merges config/<name minus .yaml>.local.yaml on top if it exists.
+// The .local.yaml files are gitignored: personal details (your city, name, email
+// addresses) go there, so the public repo only holds generic defaults.
 export function readYaml(name) {
-  return YAML.parse(fs.readFileSync(path.join(CONFIG_DIR, name), 'utf8')) ?? {};
+  const base = YAML.parse(fs.readFileSync(path.join(CONFIG_DIR, name), 'utf8')) ?? {};
+  const localFile = path.join(CONFIG_DIR, name.replace(/\.yaml$/, '.local.yaml'));
+  if (!fs.existsSync(localFile)) return base;
+  return deepMerge(base, YAML.parse(fs.readFileSync(localFile, 'utf8')) ?? {});
 }
 
 export function writeYaml(name, value, header = '') {
@@ -36,11 +49,13 @@ export function readPersona(ownerName) {
 
 // Poll-based watcher: reliable on Android/Termux where inotify can be flaky.
 export function watchConfig(name, onChange) {
-  fs.watchFile(path.join(CONFIG_DIR, name), { interval: 2000 }, (cur, prev) => {
-    if (cur.mtimeMs !== prev.mtimeMs) {
-      try { onChange(); } catch (e) { console.error(`[config] reload of ${name} failed:`, e.message); }
-    }
-  });
+  for (const file of [name, name.replace(/\.yaml$/, '.local.yaml')]) {
+    fs.watchFile(path.join(CONFIG_DIR, file), { interval: 2000 }, (cur, prev) => {
+      if (cur.mtimeMs !== prev.mtimeMs) {
+        try { onChange(); } catch (e) { console.error(`[config] reload of ${file} failed:`, e.message); }
+      }
+    });
+  }
 }
 
 // --- small JSON state store in data/ (never committed) ---

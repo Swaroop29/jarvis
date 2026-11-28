@@ -1,0 +1,15 @@
+# Copy to config/jarvis.local.yaml and fill in. That file is gitignored, so your
+# personal details never reach the public repo. Anything here overrides jarvis.yaml.
+
+owner:
+  name: Your name
+
+location:
+  city: Your city
+  latitude: 0.0
+  longitude: 0.0
+
+# Phase 2 will read these from here, never from jarvis.yaml:
+# accounts:
+#   gmail: you@example.com
+#   calendar: you@example.com

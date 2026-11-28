@@ -59,6 +59,25 @@ Until then, pick **Test echo** in the Brain menu, or add a free Gemini key to `.
 - Order of fallbacks is in `config/jarvis.yaml`. Free keys go in `.env`: `GEMINI_API_KEY` (Google AI Studio), `GROQ_API_KEY`, `OPENROUTER_API_KEY`. `OLLAMA_URL` points at Ollama on the laptop.
 - Model ids change over time; edit them in `jarvis.yaml`.
 
+## Public repo: keeping secrets out
+
+This repo is public. Nothing secret or personal belongs in it.
+
+| Put it in | What | Committed? |
+| --- | --- | --- |
+| `.env` | admin password, API keys | Never (gitignored) |
+| `config/jarvis.local.yaml` | your name, city, email addresses | Never (gitignored); copy from `jarvis.local.example.yaml` |
+| `data/` on the hub | device token hashes, logins, memory | Never (gitignored) |
+| `config/*.yaml` | generic defaults, device list | Yes: no secrets, and device names are kept generic |
+
+Safety nets: run `bash scripts/install-hooks.sh` once per clone and every commit is scanned for keys,
+passwords, emails and forbidden files (`scripts/check-secrets.js`). GitHub runs the same scan plus the
+tests on every push (`.github/workflows/checks.yml`). If a secret ever does get pushed, rotate it
+right away: deleting the commit is not enough once it is public.
+
+Device names in `devices.yaml` are visible to anyone, so keep them generic ("Brother's phone", not a
+name or phone number). Knowing a device id does not let anyone connect; that needs its token.
+
 ## Notes and limits
 
 - Voice input uses Chrome's speech recognition (online, free). It needs `localhost` or HTTPS, which is why the Vivo opens `http://localhost:8787`. For the iPhone, use Tailscale with HTTPS (Phase 4).

@@ -1,4 +1,15 @@
-node_modules/
-data/
+# Secrets and personal data: never commit these (the repo is public)
 .env
+.env.*
+!.env.example
+data/
+config/*.local.yaml
+*.pem
+*.key
+credentials*.json
+token*.json
+client_secret*.json
+
+# Build / runtime
+node_modules/
 *.log
