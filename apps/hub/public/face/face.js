@@ -7,7 +7,7 @@
   const isAndroid = /Android/i.test(navigator.userAgent);
 
   // ---------- local settings (per screen) ----------
-  const DEFAULTS = { sensitivity: null, chime: true, voice: '', rate: 1.05, keepAwake: true, reduceMotion: false };
+  const DEFAULTS = { coreStyle: 'orb', sensitivity: null, chime: true, voice: '', rate: 1.05, keepAwake: true, reduceMotion: false };
   let settings = { ...DEFAULTS };
   try { settings = { ...DEFAULTS, ...JSON.parse(localStorage.getItem('jarvis.settings') || '{}') }; } catch {}
   const saveSettings = () => { try { localStorage.setItem('jarvis.settings', JSON.stringify(settings)); } catch {} };
@@ -369,6 +369,7 @@
   function bindSettings() {
     $('#sens').value = sensitivity(); $('#sensVal').textContent = Number(sensitivity()).toFixed(2);
     $('#chime').checked = settings.chime; $('#rate').value = settings.rate; $('#rateVal').textContent = `${settings.rate}×`;
+    $('#coreStyle').innerHTML = Object.entries(window.CoreStyles || {}).map(([k, v]) => `<option value="${k}" ${k === settings.coreStyle ? 'selected' : ''}>${v.label}</option>`).join('');
     $('#keepAwake').checked = settings.keepAwake; $('#reduceMotion').checked = settings.reduceMotion;
   }
   $('#sens').addEventListener('input', (e) => { settings.sensitivity = Number(e.target.value); $('#sensVal').textContent = settings.sensitivity.toFixed(2); saveSettings(); updateWakeThreshold(); renderWakeMode(); });
@@ -377,6 +378,7 @@
   $('#voice').addEventListener('change', (e) => { settings.voice = e.target.value; saveSettings(); });
   $('#testVoice').addEventListener('click', () => { stopSpeaking(); clearSay(); speakQueue.push(`Hello ${cfg.owner || 'Boss'}, this is how I sound.`, 'en-IN'); speakQueue.push('नमस्ते, मैं जार्विस हूँ।', 'hi-IN'); });
   $('#keepAwake').addEventListener('change', (e) => { settings.keepAwake = e.target.checked; saveSettings(); keepAwake(); });
+  $('#coreStyle').addEventListener('change', (e) => { settings.coreStyle = e.target.value; saveSettings(); });
   $('#reduceMotion').addEventListener('change', (e) => { settings.reduceMotion = e.target.checked; saveSettings(); });
   $('#speedMode').addEventListener('change', (e) => send('settings.set', { speedMode: e.target.checked }));
 
@@ -489,10 +491,9 @@
     $('#shift').style.transform = `translate(${dx}px, ${dy}px)`;
   }, 60e3);
 
-  // ---------- the core ----------
+  // ---------- the core (looks are in core-styles.js) ----------
   const canvas = $('#core'), ctx = canvas.getContext('2d');
   let energy = 0, lastFrame = 0, rgb = '76, 201, 240';
-  const orbit = Array.from({ length: 3 }, (_, i) => ({ a: (i * Math.PI * 2) / 3, trail: [] }));
   function draw(t) {
     requestAnimationFrame(draw);
     const slow = settings.reduceMotion || body.classList.contains('dim') || body.classList.contains('sleep');
@@ -507,80 +508,21 @@
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.clearRect(0, 0, w, h);
     if (Math.random() < 0.05) rgb = getComputedStyle(body).getPropertyValue('--c').trim() || rgb;
-    const col = (a) => `rgba(${rgb}, ${a})`;
 
     // energy: real mic loudness while listening, word pulses while speaking
     speakEnergy *= 0.9;
     const target = state === 'listening' ? 0.35 + micLevel * 1.4
       : state === 'speaking' ? 0.45 + speakEnergy * 0.5 + Math.abs(Math.sin(t / 140)) * 0.15
-      : state === 'thinking' ? 0.55 : state === 'offline' ? 0.05 : 0.18 + micLevel * 0.4 + wakeScore * 0.6;
+      : state === 'thinking' ? 0.55 : state === 'offline' ? 0.05 : 0.15 + micLevel * 0.3 + wakeScore * 0.6;
     energy += (Math.min(1.2, target) - energy) * Math.min(1, dt * 8);
 
-    const cx = w / 2, cy = h / 2, R = Math.min(w, h) * 0.42, s = t / 1000;
-
-    // halo
-    const g = ctx.createRadialGradient(cx, cy, R * 0.1, cx, cy, R * 1.15);
-    g.addColorStop(0, col(0.22 + energy * 0.25)); g.addColorStop(1, col(0));
-    ctx.fillStyle = g; ctx.beginPath(); ctx.arc(cx, cy, R * 1.15, 0, Math.PI * 2); ctx.fill();
-
-    // outer tick ring: one tick per second, the current second glows
-    const sec = new Date().getSeconds();
-    for (let i = 0; i < 60; i++) {
-      const a = (i / 60) * Math.PI * 2 - Math.PI / 2, big = i % 5 === 0, on = i === sec;
-      const r1 = R * (big ? 0.95 : 0.97), r2 = R * 1.0;
-      ctx.strokeStyle = on ? col(1) : col(big ? 0.45 : 0.2); ctx.lineWidth = on ? 2.5 : 1;
-      ctx.beginPath(); ctx.moveTo(cx + Math.cos(a) * r1, cy + Math.sin(a) * r1); ctx.lineTo(cx + Math.cos(a) * r2, cy + Math.sin(a) * r2); ctx.stroke();
-    }
-
-    // rotating segmented arcs
-    const rings = [
-      { r: 0.88, segs: 3, gap: 0.3, speed: 0.12 + energy * 0.5, width: 2.5 },
-      { r: 0.8, segs: 40, gap: 0.55, speed: -0.06 - energy * 0.25, width: 1.2 },
-      { r: 0.72, segs: 5, gap: 0.22, speed: -0.25 - energy * 0.9, width: 3.5 },
-    ];
-    for (const ring of rings) {
-      const step = (Math.PI * 2) / ring.segs;
-      ctx.strokeStyle = col(0.3 + energy * 0.45); ctx.lineWidth = ring.width;
-      for (let i = 0; i < ring.segs; i++) {
-        const a0 = i * step + s * ring.speed;
-        ctx.beginPath(); ctx.arc(cx, cy, R * ring.r, a0, a0 + step * (1 - ring.gap)); ctx.stroke();
-      }
-    }
-
-    // thinking: three orbiting sparks with trails
-    if (state === 'thinking' || orbit[0].trail.length) {
-      orbit.forEach((o, i) => {
-        if (state === 'thinking') { o.a += dt * (2.4 + i * 0.4); o.trail.push([cx + Math.cos(o.a) * R * 0.62, cy + Math.sin(o.a) * R * 0.62]); }
-        if (o.trail.length > 14 || (state !== 'thinking' && o.trail.length)) o.trail.shift();
-        o.trail.forEach(([x, y], k) => { ctx.fillStyle = col((k / o.trail.length) * 0.9); ctx.beginPath(); ctx.arc(x, y, 1 + (k / o.trail.length) * 3, 0, Math.PI * 2); ctx.fill(); });
-      });
-    }
-
-    // voice blob: reacts to your voice and to Jarvis speaking
-    const amp = R * (0.015 + energy * 0.09);
-    ctx.beginPath();
-    for (let i = 0; i <= 96; i++) {
-      const a = (i / 96) * Math.PI * 2;
-      const rr = R * 0.5 + Math.sin(a * 5 + s * 3.1) * amp + Math.sin(a * 9 - s * 4.7) * amp * 0.6 + Math.sin(a * 3 + s * 1.3) * amp * 0.4;
-      const x = cx + Math.cos(a) * rr, y = cy + Math.sin(a) * rr;
-      i ? ctx.lineTo(x, y) : ctx.moveTo(x, y);
-    }
-    ctx.closePath(); ctx.strokeStyle = col(0.85); ctx.lineWidth = 1.6; ctx.stroke();
-    ctx.fillStyle = col(0.05 + energy * 0.06); ctx.fill();
-
-    // inner orb
-    const pr = R * (0.26 + energy * 0.05) * (1 + Math.sin(s * (1.6 + energy * 3)) * 0.03);
-    const g2 = ctx.createRadialGradient(cx, cy, 0, cx, cy, pr);
-    g2.addColorStop(0, 'rgba(255,255,255,0.95)'); g2.addColorStop(0.3, col(0.95)); g2.addColorStop(1, col(0));
-    ctx.fillStyle = g2; ctx.beginPath(); ctx.arc(cx, cy, pr, 0, Math.PI * 2); ctx.fill();
-
-    // wake shockwave
-    if (shock > 0.01) {
-      ctx.strokeStyle = col(shock); ctx.lineWidth = 2 + shock * 4;
-      ctx.beginPath(); ctx.arc(cx, cy, R * (1.05 - shock * 0.55), 0, Math.PI * 2); ctx.stroke();
-      shock *= Math.pow(0.08, dt);
-    }
+    const style = (window.CoreStyles || {})[settings.coreStyle] || (window.CoreStyles || {}).orb;
+    if (style) style.draw(ctx, { w, h, cx: w / 2, cy: h / 2, R: Math.min(w, h) * 0.42, t: t / 1000, dt, energy, state, rgb, shock, reduce: settings.reduceMotion });
+    shock *= Math.pow(0.08, dt);
   }
+
+  // ---------- demo hook (/face/?demo=1): lets you preview states and core looks ----------
+  if (qs.get('demo')) window.jarvisDemo = { setState, mic: (v) => { micLevel = v; }, word: () => { speakEnergy = 1; }, wake: () => { shock = 1; } };
 
   // ---------- start ----------
   bindSettings(); renderWakeMode();
