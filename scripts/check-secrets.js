@@ -23,8 +23,8 @@ const PATTERNS = [
   ['Google OAuth secret', /GOCSPX-[A-Za-z0-9_-]{20,}/],
   ['Private key', /-----BEGIN [A-Z ]*PRIVATE KEY-----/],
   ['Slack/Telegram token', /\b(xox[abpr]-[A-Za-z0-9-]{10,}|\d{8,10}:AA[A-Za-z0-9_-]{33})/],
-  ['Password assignment', /^\s*[A-Z_]*PASSWORD\s*=\s*(?!change-me\s*$|\s*$)\S+/m],
-  ['Key assignment', /^\s*[A-Z_]*(API_KEY|SECRET|TOKEN)\s*=\s*\S+/m],
+  ['Password assignment', /^[ \t]*[A-Z_]*PASSWORD[ \t]*=[ \t]*(?!change-me[ \t]*$)[^\s#]+/m],
+  ['Key assignment', /^\s*[A-Z_]*(API_KEY|SECRET|TOKEN)[ \t]*=[ \t]*[^\s#]+/m],
   ['Email address', /[A-Za-z0-9._%+-]+@(?!example\.com|anthropic\.com)[A-Za-z0-9.-]+\.[A-Za-z]{2,}/],
 ];
 const SKIP = [/^package-lock\.json$/, /^scripts\/check-secrets\.js$/];
