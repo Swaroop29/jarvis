@@ -14,6 +14,11 @@ speech:
   # en-IN understands English and most Hinglish; hi-IN for Hindi.
   # Phase 2: mr-IN (Marathi), kn-IN (Kannada).
   listenLang: en-IN
+  # Wake word. "hey-jarvis" runs an on-device detector in the browser (no gaps, works offline).
+  # If its files are missing, Jarvis falls back to Chrome's speech recognition and these words.
+  wake:
+    engine: hey-jarvis
+    sensitivity: 0.5   # 0.3 = wakes more easily, 0.7 = stricter (fewer false wakes)
   wakeWords: [jarvis, "जार्विस"]
 
 hud:
@@ -25,6 +30,8 @@ models:
   # The model Jarvis uses unless you pick another on the HUD or say "Jarvis, use haiku".
   default: claude-sonnet
   # Tried in order when the chosen model fails or hits its limit.
+  # Speed mode (toggle on the Jarvis screen): short questions go to this faster model.
+  quick: claude-haiku
   fallback: [claude-haiku, gemini-flash, groq-llama, openrouter-free, ollama-local]
   # Add or edit models here. Model ids change over time; update them freely.
   catalog:

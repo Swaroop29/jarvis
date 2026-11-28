@@ -15,9 +15,31 @@ fs.copyFileSync(path.join(ROOT, 'package.json'), path.join(tmp, 'package.json'))
 fs.writeFileSync(path.join(tmp, 'config/jarvis.yaml'),
   fs.readFileSync(path.join(tmp, 'config/jarvis.yaml'), 'utf8').replace('default: claude-sonnet', 'default: mock').replace(/fallback: \[.*\]/, 'fallback: [mock]'));
 
+// A fake `claude` CLI (not on Windows) to test streaming and the fallback for older CLI versions.
+const fakeBin = path.join(tmp, 'bin');
+const oldCliMarker = path.join(tmp, 'old-cli');
+if (process.platform !== 'win32') {
+  fs.mkdirSync(fakeBin);
+  fs.writeFileSync(path.join(fakeBin, 'claude'), '#!/bin/sh\nexec node "$(dirname "$0")/fake-claude.cjs" "$@"\n', { mode: 0o755 });
+  fs.writeFileSync(path.join(fakeBin, 'fake-claude.cjs'), `
+const args = process.argv.slice(2), fs = require('fs');
+if (args.includes('--include-partial-messages') && fs.existsSync(${JSON.stringify(oldCliMarker)})) {
+  console.error("error: unknown option '--include-partial-messages'"); process.exit(1);
+}
+let input = ''; process.stdin.on('data', (d) => input += d).on('end', () => {
+  const text = 'Streaming works fine today. Second sentence arrives next. Done!';
+  if (args.includes('stream-json')) {
+    for (const w of text.split(/(?<= )/)) console.log(JSON.stringify({ type: 'stream_event', event: { type: 'content_block_delta', delta: { type: 'text_delta', text: w } } }));
+    console.log(JSON.stringify({ type: 'result', is_error: false, result: text }));
+  } else console.log(JSON.stringify({ type: 'result', is_error: false, result: 'Plain mode reply.' }));
+});
+`);
+}
+
 const PORT = 18787;
 const base = `http://127.0.0.1:${PORT}`;
-const hub = spawn('node', ['apps/hub/src/server.js'], { cwd: tmp, env: { ...process.env, PORT: String(PORT), ADMIN_PASSWORD: 'test-pass' } });
+const hub = spawn('node', ['apps/hub/src/server.js'], { cwd: tmp, env: { ...process.env, PORT: String(PORT), ADMIN_PASSWORD: 'test-pass',
+  PATH: process.platform === 'win32' ? process.env.PATH : `${fakeBin}${path.delimiter}${process.env.PATH}` } });
 hub.stdout.on('data', (d) => process.stdout.write(`  hub | ${d}`));
 hub.stderr.on('data', (d) => process.stdout.write(`  hub | ${d}`));
 
@@ -66,9 +88,20 @@ try {
   const hello = await waitFor(inbox, 'hello.ok');
   check(hello?.data?.device?.id === 'test-phone', 'gateway hello for paired device');
 
-  ws.send(JSON.stringify({ type: 'chat.message', data: { text: 'Hello Jarvis' } }));
+  ws.send(JSON.stringify({ id: 'q1', type: 'chat.message', data: { text: 'Tell me about the stars' } }));
   const say = await waitFor(inbox, 'assistant.say');
-  check(say?.data?.text?.includes('Hello Jarvis') && say.data.model === 'mock', 'brain replies through the router (mock model)');
+  check(say?.data?.text?.includes('Tell me about the stars') && say.data.model === 'mock', 'brain replies through the router (mock model)');
+  const chunks = inbox.filter((m) => m.type === 'assistant.chunk').map((m) => m.data.text);
+  inbox.splice(0, inbox.length, ...inbox.filter((m) => m.type !== 'assistant.chunk'));
+  check(chunks.length >= 2 && chunks.join(' ') === say.data.text && say.data.streamed === chunks.length, 'reply streamed sentence by sentence');
+
+  ws.send(JSON.stringify({ type: 'chat.message', data: { text: 'Hey Jarvis, what day is it?' } }));
+  check(/^Today is /.test((await waitFor(inbox, 'assistant.say'))?.data?.text ?? ''), 'date answered locally');
+  ws.send(JSON.stringify({ type: 'chat.message', data: { text: 'hello' } }));
+  const hi = await waitFor(inbox, 'assistant.say');
+  check(hi?.data?.model === 'local' && /How can I help/.test(hi.data.text), 'greeting answered instantly');
+  ws.send(JSON.stringify({ type: 'settings.set', data: { speedMode: true } }));
+  check((await waitFor(inbox, 'models.update'))?.data?.speedMode === true, 'speed mode setting saved');
 
   ws.send(JSON.stringify({ type: 'chat.message', data: { text: 'what time is it' } }));
   const time = await waitFor(inbox, 'assistant.say');
@@ -78,6 +111,18 @@ try {
   const sw = await waitFor(inbox, 'assistant.say');
   const mu = await waitFor(inbox, 'models.update');
   check(/Switched to Claude Haiku/.test(sw?.data?.text ?? '') && mu?.data?.current === 'claude-haiku', 'voice model switch');
+  if (process.platform !== 'win32') {
+    ws.send(JSON.stringify({ type: 'chat.message', data: { text: 'How is the streaming?' } }));
+    const st1 = await waitFor(inbox, 'assistant.say', 8000);
+    const c1 = inbox.filter((m) => m.type === 'assistant.chunk').length;
+    inbox.splice(0, inbox.length, ...inbox.filter((m) => m.type !== 'assistant.chunk'));
+    check(st1?.data?.model === 'claude-haiku' && c1 === 3 && st1.data.streamed === 3, 'Claude CLI reply streamed (fake CLI)');
+    fs.writeFileSync(oldCliMarker, '');
+    ws.send(JSON.stringify({ type: 'chat.message', data: { text: 'And with an older CLI?' } }));
+    const st2 = await waitFor(inbox, 'assistant.say', 8000);
+    check(st2?.data?.text === 'Plain mode reply.' && st2.data.model === 'claude-haiku', 'older Claude CLI falls back to plain mode');
+    inbox.splice(0, inbox.length, ...inbox.filter((m) => m.type !== 'assistant.chunk'));
+  }
   ws.send(JSON.stringify({ type: 'model.select', data: { model: 'mock' } }));
   check((await waitFor(inbox, 'models.update'))?.data?.current === 'mock', 'one-tap model select');
 
@@ -96,7 +141,8 @@ try {
   check(!(await api('/api/admin/status')).json.devices.some((d) => d.id === 'test-phone'), 'device gone after removal');
 
   const face = await fetch(`${base}/face/`);
-  check(face.status === 200 && (await face.text()).includes('JARVIS'), 'face page served');
+  check(face.status === 200 && (await face.text()).includes('id="core"'), 'face page served');
+  for (const f of ['face.js', 'wake-worker.js', 'mic-worklet.js', 'oww-core.js']) check((await fetch(`${base}/face/${f}`)).status === 200, `face/${f} served`);
   check((await fetch(`${base}/face/../../src/server.js`)).status === 404, 'no path traversal');
 } catch (e) {
   console.error(e); failures++;

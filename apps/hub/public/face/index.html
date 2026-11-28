@@ -3,60 +3,128 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="theme-color" content="#05090d">
+<meta name="theme-color" content="#03070b">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <title>Jarvis</title>
 <link rel="stylesheet" href="face.css">
 </head>
-<body data-state="idle">
+<body data-state="offline">
 <div id="shift">
+
+  <header class="top">
+    <div class="brand"><span class="brand-mark"></span>J.A.R.V.I.S</div>
+    <div class="pill" id="statusPill"><span class="dot"></span><span id="status">Connecting</span></div>
+    <div class="top-actions">
+      <button class="icon-btn" id="historyBtn" title="Conversation" aria-label="Conversation">
+        <svg viewBox="0 0 24 24"><path d="M4 5h16v10H8l-4 4z"/></svg></button>
+      <button class="icon-btn" id="settingsBtn" title="Settings" aria-label="Settings">
+        <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M4.9 19.1 7 17M17 7l2.1-2.1"/></svg></button>
+    </div>
+  </header>
+
   <aside class="col left">
-    <div class="card">
+    <section class="card greet">
+      <div id="greeting">Hello</div>
+      <div id="hint" class="muted">Say <b>“Hey Jarvis”</b> or tap the core</div>
+    </section>
+    <section class="card">
       <div class="label">Inbox</div>
-      <div id="inbox" class="muted">Gmail, Calendar and WhatsApp connect in Phase 2.</div>
-    </div>
-    <div class="card">
-      <div class="label">Devices online</div>
-      <ul id="devices" class="list"></ul>
-    </div>
+      <div class="muted small">Gmail, Calendar and WhatsApp connect in Phase 2.</div>
+    </section>
+    <section class="card">
+      <div class="label">Devices <span id="devCount" class="count"></span></div>
+      <ul id="devices" class="devices"></ul>
+    </section>
   </aside>
 
-  <section class="center">
-    <canvas id="core" aria-hidden="true"></canvas>
-    <div id="status">Starting…</div>
-  </section>
+  <main class="center">
+    <button id="coreBtn" class="core-btn" aria-label="Tap to talk">
+      <canvas id="core" aria-hidden="true"></canvas>
+    </button>
+    <div id="caption" aria-live="polite">
+      <div id="you" class="you"></div>
+      <div id="say" class="say"></div>
+      <div id="meta" class="meta"></div>
+    </div>
+  </main>
 
   <aside class="col right">
-    <div class="card clock">
-      <div id="time">--:--</div>
-      <div id="date" class="muted"></div>
-    </div>
-    <div class="card">
+    <section class="card clock">
+      <svg class="sec-ring" viewBox="0 0 100 100" aria-hidden="true">
+        <circle cx="50" cy="50" r="46" class="track"/><circle cx="50" cy="50" r="46" id="secArc" class="arc"/>
+      </svg>
+      <div class="clock-inner">
+        <div id="time">--:--</div>
+        <div id="date" class="muted small"></div>
+      </div>
+    </section>
+    <section class="card weather">
       <div class="label" id="city">Weather</div>
-      <div id="weather" class="muted">…</div>
-    </div>
-    <div class="card">
-      <label class="label" for="model">Brain</label>
-      <select id="model"></select>
-      <div id="answeredBy" class="muted small"></div>
-    </div>
+      <div class="wx"><span id="wxIcon" class="wx-icon"></span><span id="temp">--°</span></div>
+      <div id="wxText" class="muted small">…</div>
+    </section>
+    <section class="card brain">
+      <div class="label">Brain</div>
+      <div id="models" class="pills"></div>
+      <label class="switch small" title="Short questions go to the faster model (Haiku)"><input type="checkbox" id="speedMode"><span></span>Speed mode</label>
+      <div class="muted small">Quick questions go to Haiku</div>
+    </section>
   </aside>
 
   <footer>
-    <div id="heard" class="line"><span class="who">You</span><span class="txt"></span></div>
-    <div id="reply" class="line"><span class="who">Jarvis</span><span class="txt"></span></div>
-    <form id="ask">
-      <input id="askInput" autocomplete="off" placeholder='Type, or say "Jarvis, …"'>
-      <button type="button" id="mic" title="Talk now" aria-label="Talk now">●</button>
+    <div class="chips" id="chips">
+      <button data-ask="What's the time?">🕒 Time</button>
+      <button data-ask="What's the weather?">⛅ Weather</button>
+      <button data-ask="Tell me one interesting fact, in one line.">✨ Surprise me</button>
+      <button data-ask="Yaar, aaj ke liye ek chhota sa motivation do">💬 Hinglish</button>
+    </div>
+    <form id="ask" autocomplete="off">
+      <input id="askInput" placeholder="Type a message, or say “Hey Jarvis”…" enterkeyhint="send">
+      <button type="button" id="mic" class="round" title="Talk now" aria-label="Talk now">
+        <svg viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg></button>
+      <button type="submit" class="round send" title="Send" aria-label="Send">
+        <svg viewBox="0 0 24 24"><path d="M4 12 20 4l-6 16-2-7z"/></svg></button>
     </form>
   </footer>
 </div>
 
+<aside class="drawer" id="historyDrawer" aria-label="Conversation">
+  <div class="drawer-head"><span>Conversation</span><button class="icon-btn close" data-close>✕</button></div>
+  <ol id="history" class="history"></ol>
+</aside>
+
+<aside class="drawer" id="settingsDrawer" aria-label="Settings">
+  <div class="drawer-head"><span>Settings</span><button class="icon-btn close" data-close>✕</button></div>
+  <div class="set">
+    <div class="label">Wake word</div>
+    <div id="wakeMode" class="small"></div>
+    <div class="meter" title="Live wake-word score"><i id="wakeMeter"></i><b id="wakeLine"></b></div>
+    <label class="small">Sensitivity <span id="sensVal"></span>
+      <input type="range" id="sens" min="0.3" max="0.8" step="0.05"></label>
+    <div class="muted small">Lower = wakes more easily. Raise it if Jarvis wakes by itself.</div>
+    <label class="switch small"><input type="checkbox" id="chime"><span></span>Chime when I hear you</label>
+  </div>
+  <div class="set">
+    <div class="label">Voice</div>
+    <select id="voice"></select>
+    <label class="small">Speed <span id="rateVal"></span><input type="range" id="rate" min="0.8" max="1.4" step="0.05"></label>
+    <button type="button" class="btn" id="testVoice">Test voice</button>
+  </div>
+  <div class="set">
+    <div class="label">Screen</div>
+    <label class="switch small"><input type="checkbox" id="keepAwake"><span></span>Keep screen on</label>
+    <label class="switch small"><input type="checkbox" id="reduceMotion"><span></span>Lighter animation (older phones)</label>
+  </div>
+</aside>
+
+<div id="toasts" aria-live="polite"></div>
+
 <div id="overlay">
   <div class="overlay-box">
-    <div class="title">JARVIS</div>
-    <p id="overlayText">Tap anywhere to wake Jarvis.<br><span class="muted">This lets the screen use the microphone and speaker.</span></p>
+    <div class="overlay-core"></div>
+    <div class="title">J.A.R.V.I.S</div>
+    <p id="overlayText">Tap anywhere to start.<br><span class="muted">This lets Jarvis use the microphone and speaker.</span></p>
   </div>
 </div>
 

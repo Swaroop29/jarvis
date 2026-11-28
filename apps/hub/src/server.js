@@ -30,7 +30,7 @@ function broadcast(type, data, filter = () => true) {
 const publicConfig = () => ({
   owner: config.owner?.name, location: config.location, speech: config.speech, hud: config.hud,
 });
-const modelsPayload = () => ({ models: router.list(), current: router.current() });
+const modelsPayload = () => ({ models: router.list(), current: router.current(), speedMode: router.speedMode(), quick: config.models.quick ?? null });
 const onlineDevices = () => [...sockets.values()].map((s) => ({ id: s.device.id, name: s.device.name, since: s.connectedAt, status: s.status }));
 
 devices.onChange(() => {
@@ -60,14 +60,26 @@ wss.on('connection', (ws, device) => {
         const text = String(data.text ?? '').slice(0, 2000).trim();
         if (!text || !device.roles.some((r) => r === 'window' || r === 'face')) return;
         ws.send(envelope('hud.state', { state: 'thinking' }));
-        const reply = await brain.handle({ text, owner: device.owner });
-        ws.send(envelope('assistant.say', { ...reply, inReplyTo: msg.id }));
+        const t0 = Date.now();
+        let firstAt = 0, i = 0;
+        const reply = await brain.handle({
+          text, owner: device.owner,
+          // Each finished sentence goes out right away so the face can start speaking early.
+          onSentence: (s) => { if (!firstAt) firstAt = Date.now(); ws.send(envelope('assistant.chunk', { i: i++, text: s, inReplyTo: msg.id })); },
+          onReset: () => { i = 0; ws.send(envelope('assistant.reset', { inReplyTo: msg.id })); },
+        });
+        const ms = Date.now() - t0;
+        ws.send(envelope('assistant.say', { ...reply, ms, firstMs: firstAt ? firstAt - t0 : ms, inReplyTo: msg.id }));
+        console.log(`[brain] ${reply.model} answered in ${ms} ms${firstAt ? ` (first sentence ${firstAt - t0} ms)` : ''}`);
         if (reply.modelChanged) broadcast('models.update', modelsPayload());
         break;
       }
       case 'model.select':
         try { router.select(String(data.model)); broadcast('models.update', modelsPayload()); }
         catch (e) { ws.send(envelope('error', { message: e.message })); }
+        break;
+      case 'settings.set':
+        if ('speedMode' in data) { router.setSpeedMode(data.speedMode); broadcast('models.update', modelsPayload()); }
         break;
       case 'device.status':
         session.status = { battery: data.battery, charging: data.charging, at: new Date().toISOString() };
@@ -118,7 +130,9 @@ scheduleSync();
 watchConfig('jarvis.yaml', scheduleSync);
 
 // ---------- HTTP ----------
-const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.json': 'application/json', '.png': 'image/png', '.webmanifest': 'application/manifest+json' };
+const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.mjs': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.json': 'application/json', '.png': 'image/png', '.webmanifest': 'application/manifest+json', '.wasm': 'application/wasm', '.onnx': 'application/octet-stream' };
+// Big, versioned files (wake models, ONNX runtime) can be cached; app files are revalidated.
+const cacheFor = (file) => (/[\\/](vendor|wake)[\\/]/.test(file) ? 'public, max-age=604800' : 'no-cache');
 
 function sendJson(res, code, body) {
   res.writeHead(code, { 'content-type': 'application/json', 'cache-control': 'no-store' });
@@ -136,7 +150,7 @@ function serveStatic(req, res, urlPath) {
   if (!file.startsWith(PUBLIC) || !fs.existsSync(file) || fs.statSync(file).isDirectory()) {
     res.writeHead(404); return res.end('Not found');
   }
-  res.writeHead(200, { 'content-type': MIME[path.extname(file)] ?? 'application/octet-stream', 'cache-control': 'no-cache' });
+  res.writeHead(200, { 'content-type': MIME[path.extname(file)] ?? 'application/octet-stream', 'cache-control': cacheFor(file) });
   fs.createReadStream(file).pipe(res);
 }
 

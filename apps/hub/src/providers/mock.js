@@ -1,6 +1,7 @@
-// Offline test model: lets you try the HUD, voice and devices with no AI connected.
-export async function complete({ messages }) {
-  const last = messages.at(-1).content.replace(/[.?!]+$/, '');
-  await new Promise((r) => setTimeout(r, 400));
-  return `Test mode. You said: ${last}. Connect a real model in the admin panel to get proper answers.`;
+// Test model: echoes the question back, streamed word by word like a real model.
+export async function complete({ messages, onDelta }) {
+  const said = String(messages.at(-1)?.content ?? '').replace(/[.!?]+$/, '');
+  const text = `Test mode. You said: ${said}. This reply is streamed.`;
+  if (onDelta) for (const w of text.split(/(?<= )/)) { onDelta(w); await new Promise((r) => setTimeout(r, 5)); }
+  return text;
 }

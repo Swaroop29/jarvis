@@ -13,3 +13,7 @@ client_secret*.json
 # Build / runtime
 node_modules/
 *.log
+
+# Downloaded at install time (licensed separately, not redistributed here)
+apps/hub/public/wake/models/
+apps/hub/public/vendor/

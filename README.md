@@ -47,6 +47,22 @@ Until then, pick **Test echo** in the Brain menu, or add a free Gemini key to `.
 6. In Chrome on the Vivo, open http://localhost:8787/admin/, pair **desk-vivo**, open the link, tap the screen.
 7. Vivo settings: allow Termux autostart, background activity, and no battery optimisation for Termux and Chrome.
 
+## Talking to Jarvis
+
+- Say **"Hey Jarvis"**, wait for the chime, then speak. Or tap the glowing core, or type.
+- The wake word runs on the device itself (openWakeWord in the browser), so it listens without gaps and
+  needs no internet. Only the command after it uses Chrome's speech recognition.
+- Say "Hey Jarvis" while it is talking to interrupt it. Say or type "stop" to silence it.
+- Time, date, weather and greetings are answered instantly without calling a model.
+- Claude's replies are streamed: Jarvis starts speaking at the first sentence.
+- Settings (gear icon): wake sensitivity with a live meter, chime, voice and speed, keep screen on,
+  lighter animation for older phones. Speed mode (Brain card) sends short questions to Haiku.
+
+The wake-word models and the browser ONNX runtime are downloaded by `npm install` (or `npm run wake-files`)
+into `apps/hub/public/wake/` and `apps/hub/public/vendor/`. They are not stored in this repo: the
+openWakeWord pre-trained models are licensed CC BY-NC-SA 4.0 (personal, non-commercial use). If they are
+missing, Jarvis falls back to Chrome's speech recognition listening for "Jarvis".
+
 ## Adding or removing devices
 
 - **Admin panel:** Add device → Pair → open the link once on that device. Disable or Remove cuts it off immediately.

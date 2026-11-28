@@ -43,29 +43,42 @@ export class ModelRouter {
     return id;
   }
 
-  // Try the current model, then the fallback chain. Returns { text, model, errors }.
-  async complete({ system, messages }) {
+  // Speed mode: short questions go to the quick model (e.g. Haiku) when it is available.
+  speedMode() { return Boolean(this.state.speedMode); }
+  setSpeedMode(on) { this.state.speedMode = Boolean(on); writeJson('state.json', this.state); }
+
+  pickOrder(messages) {
     const cfg = this.getConfig();
-    const order = [this.current(), ...(cfg.fallback ?? [])].filter((id, i, a) => a.indexOf(id) === i);
+    const first = [this.current()];
+    const words = String(messages.at(-1)?.content ?? '').split(/\s+/).filter(Boolean).length;
+    if (this.speedMode() && cfg.quick && words <= 12 && this.isAvailable(cfg.quick)) first.unshift(cfg.quick);
+    return [...first, ...(cfg.fallback ?? [])].filter((id, i, a) => a.indexOf(id) === i);
+  }
+
+  // Try the current model, then the fallback chain. Returns { text, model, errors }.
+  // onDelta streams text as it arrives; onReset is called if a model failed after streaming some text.
+  async complete({ system, messages, onDelta, onReset }) {
     const errors = [];
-    for (const id of order) {
+    for (const id of this.pickOrder(messages)) {
       if (!this.isAvailable(id)) { errors.push(`${id}: not set up`); continue; }
+      let streamed = false;
       try {
-        const text = await this.call(id, { system, messages });
+        const text = await this.call(id, { system, messages, onDelta: onDelta && ((t) => { streamed = true; onDelta(t); }) });
         return { text, model: id, errors };
       } catch (e) {
         errors.push(`${id}: ${e.message}`);
         console.warn(`[router] ${id} failed: ${e.message}`);
+        if (streamed) onReset?.();
       }
     }
     throw Object.assign(new Error('No model could answer'), { errors });
   }
 
-  call(id, { system, messages }) {
+  call(id, { system, messages, onDelta }) {
     const m = this.catalog()[id];
     switch (m.provider) {
       case 'claude-cli':
-        return claudeCli.complete({ model: m.model, system, messages });
+        return claudeCli.complete({ model: m.model, system, messages, onDelta });
       case 'gemini':
         return gemini.complete({ apiKey: process.env[m.keyEnv], model: m.model, system, messages });
       case 'openai': {
@@ -73,7 +86,7 @@ export class ModelRouter {
         return openai.complete({ baseUrl: base, apiKey: m.keyEnv ? process.env[m.keyEnv] : undefined, model: m.model, system, messages });
       }
       case 'mock':
-        return mock.complete({ messages });
+        return mock.complete({ messages, onDelta });
       default:
         throw new Error(`unknown provider ${m.provider}`);
     }
