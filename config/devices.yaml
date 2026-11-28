@@ -1,0 +1,38 @@
+# Devices allowed to connect to Jarvis.
+# Edit here (or on GitHub, or in the admin panel). Removing a device or setting
+# enabled: false disconnects it within seconds. Tokens are NOT stored here.
+# roles: face, window, sensor, actuator · owner: whose feed (me / brother)
+
+devices:
+  - id: desk-vivo
+    name: Desk Vivo (Jarvis face)
+    owner: me
+    kind: android
+    roles:
+      - face
+      - window
+    enabled: true
+  - id: laptop
+    name: Windows laptop
+    owner: me
+    kind: windows
+    roles:
+      - face
+      - window
+      - actuator
+    enabled: true
+  - id: my-iphone
+    name: My iPhone
+    owner: me
+    kind: ios
+    roles:
+      - window
+    enabled: true
+  - id: brother-phone
+    name: Brother's phone
+    owner: brother
+    kind: android
+    roles:
+      - sensor
+      - window
+    enabled: false

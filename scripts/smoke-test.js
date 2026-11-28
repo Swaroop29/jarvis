@@ -1,0 +1,108 @@
+// End-to-end smoke test: starts the hub on a spare port with a temp copy of config,
+// signs in as admin, adds and pairs a device, talks to Jarvis over the gateway,
+// switches models, then disables and removes the device.
+import { spawn } from 'node:child_process';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import WebSocket from 'ws';
+
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'jarvis-test-'));
+for (const dir of ['apps', 'config', 'node_modules']) fs.cpSync(path.join(ROOT, dir), path.join(tmp, dir), { recursive: true });
+fs.copyFileSync(path.join(ROOT, 'package.json'), path.join(tmp, 'package.json'));
+fs.writeFileSync(path.join(tmp, 'config/jarvis.yaml'),
+  fs.readFileSync(path.join(tmp, 'config/jarvis.yaml'), 'utf8').replace('default: claude-sonnet', 'default: mock').replace(/fallback: \[.*\]/, 'fallback: [mock]'));
+
+const PORT = 18787;
+const base = `http://127.0.0.1:${PORT}`;
+const hub = spawn('node', ['apps/hub/src/server.js'], { cwd: tmp, env: { ...process.env, PORT: String(PORT), ADMIN_PASSWORD: 'test-pass' } });
+hub.stdout.on('data', (d) => process.stdout.write(`  hub | ${d}`));
+hub.stderr.on('data', (d) => process.stdout.write(`  hub | ${d}`));
+
+let failures = 0;
+const check = (ok, name) => { console.log(`${ok ? 'PASS' : 'FAIL'}  ${name}`); if (!ok) failures++; };
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+let cookie = '';
+async function api(p, method = 'GET', body) {
+  const r = await fetch(base + p, { method, headers: { 'content-type': 'application/json', cookie }, body: body ? JSON.stringify(body) : undefined });
+  const sc = r.headers.get('set-cookie'); if (sc) cookie = sc.split(';')[0];
+  return { status: r.status, json: await r.json().catch(() => ({})) };
+}
+function openWs(device, token) {
+  return new Promise((resolve, reject) => {
+    const ws = new WebSocket(`ws://127.0.0.1:${PORT}/ws?device=${device}&token=${token}`);
+    const inbox = [];
+    ws.on('message', (m) => inbox.push(JSON.parse(m)));
+    ws.on('open', () => resolve({ ws, inbox }));
+    ws.on('error', reject);
+  });
+}
+async function waitFor(inbox, type, ms = 5000) {
+  const t0 = Date.now();
+  while (Date.now() - t0 < ms) { const i = inbox.findIndex((m) => m.type === type); if (i >= 0) return inbox.splice(i, 1)[0]; await sleep(50); }
+  return null;
+}
+
+try {
+  for (let i = 0; i < 50; i++) { try { await fetch(`${base}/api/health`); break; } catch { await sleep(100); } }
+  check((await api('/api/admin/status')).status === 401, 'admin API refuses without login');
+  check((await api('/api/admin/login', 'POST', { password: 'nope' })).status === 401, 'wrong password rejected');
+  check((await api('/api/admin/login', 'POST', { password: 'test-pass' })).status === 200, 'admin login works');
+
+  const add = await api('/api/admin/devices', 'POST', { id: 'test-phone', name: 'Test phone', owner: 'brother', kind: 'android', roles: ['window', 'sensor'] });
+  check(add.status === 201, 'add device');
+  check(fs.readFileSync(path.join(tmp, 'config/devices.yaml'), 'utf8').includes('test-phone'), 'device written to devices.yaml');
+  const { json: { token } } = await api('/api/admin/devices/test-phone/token', 'POST');
+  check(typeof token === 'string' && token.length > 20, 'pairing token issued');
+  check(!fs.readFileSync(path.join(tmp, 'config/devices.yaml'), 'utf8').includes(token), 'token not stored in devices.yaml');
+
+  const bad = await openWs('test-phone', 'wrong-token').then(() => true, () => false);
+  check(!bad, 'gateway rejects a wrong token');
+
+  const { ws, inbox } = await openWs('test-phone', token);
+  const hello = await waitFor(inbox, 'hello.ok');
+  check(hello?.data?.device?.id === 'test-phone', 'gateway hello for paired device');
+
+  ws.send(JSON.stringify({ type: 'chat.message', data: { text: 'Hello Jarvis' } }));
+  const say = await waitFor(inbox, 'assistant.say');
+  check(say?.data?.text?.includes('Hello Jarvis') && say.data.model === 'mock', 'brain replies through the router (mock model)');
+
+  ws.send(JSON.stringify({ type: 'chat.message', data: { text: 'what time is it' } }));
+  const time = await waitFor(inbox, 'assistant.say');
+  check(/^It's /.test(time?.data?.text ?? ''), 'time answered locally');
+
+  ws.send(JSON.stringify({ type: 'chat.message', data: { text: 'Jarvis, use haiku' } }));
+  const sw = await waitFor(inbox, 'assistant.say');
+  const mu = await waitFor(inbox, 'models.update');
+  check(/Switched to Claude Haiku/.test(sw?.data?.text ?? '') && mu?.data?.current === 'claude-haiku', 'voice model switch');
+  ws.send(JSON.stringify({ type: 'model.select', data: { model: 'mock' } }));
+  check((await waitFor(inbox, 'models.update'))?.data?.current === 'mock', 'one-tap model select');
+
+  const closed = new Promise((r) => ws.on('close', (code) => r(code)));
+  await api('/api/admin/devices/test-phone', 'PATCH', { enabled: false });
+  check(await Promise.race([closed, sleep(4000).then(() => null)]) === 4003, 'disabling a device disconnects it');
+
+  // Simulate an edit made on GitHub: change devices.yaml on disk directly.
+  const f = path.join(tmp, 'config/devices.yaml');
+  fs.writeFileSync(f, fs.readFileSync(f, 'utf8').replace(/id: my-iphone[\s\S]*?enabled: true/, (m) => m.replace('enabled: true', 'enabled: false')));
+  await sleep(3500);
+  const st = await api('/api/admin/status');
+  check(st.json.devices.find((d) => d.id === 'my-iphone')?.enabled === false, 'file edit (GitHub-style) picked up live');
+
+  check((await api('/api/admin/devices/test-phone', 'DELETE')).status === 200, 'remove device');
+  check(!(await api('/api/admin/status')).json.devices.some((d) => d.id === 'test-phone'), 'device gone after removal');
+
+  const face = await fetch(`${base}/face/`);
+  check(face.status === 200 && (await face.text()).includes('JARVIS'), 'face page served');
+  check((await fetch(`${base}/face/../../src/server.js`)).status === 404, 'no path traversal');
+} catch (e) {
+  console.error(e); failures++;
+} finally {
+  hub.kill();
+  fs.rmSync(tmp, { recursive: true, force: true });
+  console.log(failures ? `\n${failures} check(s) failed` : '\nAll checks passed');
+  process.exit(failures ? 1 : 0);
+}

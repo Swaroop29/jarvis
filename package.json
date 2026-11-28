@@ -1,0 +1,19 @@
+{
+  "name": "jarvis",
+  "version": "0.1.0",
+  "description": "Personal Jarvis: an always-on hub on an old Android phone, with a voice HUD, device registry and a switchable AI brain.",
+  "type": "module",
+  "private": true,
+  "engines": {
+    "node": ">=18"
+  },
+  "scripts": {
+    "start": "node apps/hub/src/server.js",
+    "dev": "node --watch apps/hub/src/server.js",
+    "test": "node scripts/smoke-test.js"
+  },
+  "dependencies": {
+    "ws": "^8.18.0",
+    "yaml": "^2.6.0"
+  }
+}
