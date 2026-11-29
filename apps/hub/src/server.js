@@ -5,7 +5,7 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import { execFile } from 'node:child_process';
 import { WebSocketServer } from 'ws';
-import { ROOT, readYaml, watchConfig } from './config.js';
+import { ROOT, ENV_FILE, readYaml, watchConfig } from './config.js';
 import { DeviceRegistry } from './devices.js';
 import { ModelRouter } from './router.js';
 import { Brain } from './brain.js';
@@ -215,8 +215,17 @@ server.on('upgrade', (req, socket, head) => {
   wss.handleUpgrade(req, socket, head, (ws) => wss.emit('connection', ws, device));
 });
 
+server.on('error', (e) => {
+  if (e.code === 'EADDRINUSE') {
+    console.error(`\n! Port ${PORT} is busy: Jarvis is probably already running in another window.`);
+    console.error('  Close that window (or press Ctrl+C in it), then start again.\n');
+    process.exit(1);
+  }
+  throw e;
+});
 server.listen(PORT, '0.0.0.0', () => {
   console.log(`Jarvis hub on http://localhost:${PORT}  ·  face: /face/  ·  admin: /admin/`);
   console.log(`Models: ${router.list().map((x) => `${x.id}${x.available ? '' : ' (not set up)'}`).join(', ')}`);
-  if (!process.env.ADMIN_PASSWORD || process.env.ADMIN_PASSWORD === 'change-me') console.warn('! Set ADMIN_PASSWORD in .env to use the admin panel.');
+  if (!process.env.ADMIN_PASSWORD || process.env.ADMIN_PASSWORD === 'change-me') console.warn(`! Set ADMIN_PASSWORD in ${ENV_FILE} to use the admin panel.`);
+  else if (fs.existsSync(ENV_FILE)) console.log(`Admin password: read from ${ENV_FILE} (saved ${fs.statSync(ENV_FILE).mtime.toLocaleString('en-IN')})`);
 });

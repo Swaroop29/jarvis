@@ -11,11 +11,14 @@ export const DATA_DIR = path.join(ROOT, 'data');
 fs.mkdirSync(DATA_DIR, { recursive: true });
 
 // --- .env (tiny parser, no dependency) ---
-const envFile = path.join(ROOT, '.env');
-if (fs.existsSync(envFile)) {
-  for (const line of fs.readFileSync(envFile, 'utf8').split(/\r?\n/)) {
-    const m = line.match(/^\s*([A-Z0-9_]+)\s*=\s*(.*)\s*$/);
-    if (m && process.env[m[1]] === undefined) process.env[m[1]] = m[2].replace(/^["']|["']$/g, '');
+// .env wins over variables already set in the shell, so editing .env and restarting always works.
+// Handles Notepad quirks: a BOM at the start, trailing spaces, and quotes around values.
+export const ENV_FILE = path.join(ROOT, '.env');
+if (fs.existsSync(ENV_FILE)) {
+  const text = fs.readFileSync(ENV_FILE, 'utf8').replace(/^﻿/, '');
+  for (const line of text.split(/\r?\n/)) {
+    const m = line.match(/^\s*([A-Za-z0-9_]+)\s*=\s*(.*?)\s*$/);
+    if (m) process.env[m[1]] = m[2].replace(/^(["'])(.*)\1$/, '$2');
   }
 }
 

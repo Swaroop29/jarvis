@@ -7,7 +7,7 @@
   const isAndroid = /Android/i.test(navigator.userAgent);
 
   // ---------- local settings (per screen) ----------
-  const DEFAULTS = { coreStyle: 'orb', sensitivity: null, chime: true, voice: '', rate: 1.05, keepAwake: true, reduceMotion: false };
+  const DEFAULTS = { coreStyle: 'orb', sensitivity: null, chime: true, voice: '', rate: 1.05, keepAwake: true, reduceMotion: false, followUp: true };
   let settings = { ...DEFAULTS };
   try { settings = { ...DEFAULTS, ...JSON.parse(localStorage.getItem('jarvis.settings') || '{}') }; } catch {}
   const saveSettings = () => { try { localStorage.setItem('jarvis.settings', JSON.stringify(settings)); } catch {} };
@@ -102,7 +102,8 @@
     addLog('jarvis', d.text, d.model);
     if (d.modelChanged) toast(d.text);
     if (!streamedAny || !d.streamed) { clearSay(); splitSentences(d.text).forEach((s) => speakQueue.push(s, d.lang || detectLang(s))); }
-    if (!speakQueue.busy()) { setState('idle'); afterSpeaking(); }
+    followUpArmed = !d.error && !d.modelChanged;
+    if (!speakQueue.busy()) { setState('idle'); afterSpeaking(); maybeFollowUp(); }
   }
   function addLog(who, text, model) {
     log.push({ who, text, model, at: new Date() }); if (log.length > 50) log.shift();
@@ -142,7 +143,7 @@
       return span;
     }
     function next() {
-      if (active || !q.length) { if (!active && !q.length && state === 'speaking') { setState('idle'); afterSpeaking(); } return; }
+      if (active || !q.length) { if (!active && !q.length && state === 'speaking') { setState('idle'); afterSpeaking(); maybeFollowUp(); } return; }
       const { text, lang } = q.shift();
       const span = render(text);
       if (!synth) { span.querySelectorAll('.w').forEach((w) => w.classList.add('on')); return next(); }
@@ -280,19 +281,27 @@
 
   // One command after the wake word (or a tap).
   let cmd = null;
-  async function listenForCommand() {
+  // Follow-up: after Jarvis answers, keep listening a few seconds so you can just keep talking.
+  let followUpArmed = false;
+  function maybeFollowUp() {
+    if (!followUpArmed || !settings.followUp || mode === 'off' || cmd) return;
+    followUpArmed = false;
+    setTimeout(() => { if (state === 'idle' && !cmd) listenForCommand({ followUp: true }); }, 350);
+  }
+
+  async function listenForCommand(opts = {}) {
     if (!SR) { $('#askInput').focus(); toast('Voice needs Chrome. You can type here.'); return; }
     if (cmd) { cmd.abort(); return; } // second tap cancels
-    chime(true);
+    if (!opts.followUp) chime(true);
     stopSpeaking();
-    setState('listening'); showYou('…', true);
+    setState('listening', opts.followUp ? 'Go on…' : undefined); showYou(opts.followUp ? '' : '…', true);
     feedWake = false;
     if (isAndroid && mode === 'hey-jarvis') stopMic(); // Android lets only one app use the mic at a time
     if (mode === 'fallback') { fallbackPaused = true; if (rec) { rec.onend = null; rec.abort(); rec = null; } }
     const r = new SR(); cmd = r;
     r.lang = cfg.speech.listenLang || 'en-IN'; r.continuous = false; r.interimResults = true; r.maxAlternatives = 1;
     let final = '', interim = '';
-    const giveUp = setTimeout(() => r.abort(), 9000);
+    const giveUp = setTimeout(() => { if (!final && !interim) r.abort(); }, opts.followUp ? 6000 : 9000);
     r.onresult = (ev) => {
       interim = '';
       for (let i = ev.resultIndex; i < ev.results.length; i++) {
@@ -305,7 +314,7 @@
     r.onend = async () => {
       clearTimeout(giveUp); cmd = null;
       const said = (final || interim).replace(/^(?:hey\s+)?jarvis[\s,.!?]*/i, '').trim();
-      if (said) ask(said); else { showYou(''); chime(false); if (state === 'listening') setState('idle'); }
+      if (said) ask(said); else { showYou(''); if (!opts.followUp) chime(false); if (state === 'listening') setState('idle'); }
       if (isAndroid && mode === 'hey-jarvis') { try { await startMic(); } catch {} }
       feedWake = true;
       if (worker) worker.postMessage({ type: 'reset' });
@@ -353,7 +362,7 @@
   }
 
   // ---------- inputs ----------
-  $('#coreBtn').addEventListener('click', () => { if (state === 'speaking') return stopSpeaking(); shock = 1; listenForCommand(); });
+  $('#coreBtn').addEventListener('click', () => { followUpArmed = false; if (state === 'speaking') stopSpeaking(); shock = 1; listenForCommand(); });
   $('#mic').addEventListener('click', () => { if (state === 'speaking') stopSpeaking(); listenForCommand(); });
   $('#ask').addEventListener('submit', (e) => { e.preventDefault(); ask($('#askInput').value); $('#askInput').value = ''; });
   $('#chips').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b) ask(b.dataset.ask); });
@@ -368,12 +377,13 @@
   // settings controls
   function bindSettings() {
     $('#sens').value = sensitivity(); $('#sensVal').textContent = Number(sensitivity()).toFixed(2);
-    $('#chime').checked = settings.chime; $('#rate').value = settings.rate; $('#rateVal').textContent = `${settings.rate}×`;
+    $('#chime').checked = settings.chime; $('#followUp').checked = settings.followUp; $('#rate').value = settings.rate; $('#rateVal').textContent = `${settings.rate}×`;
     $('#coreStyle').innerHTML = Object.entries(window.CoreStyles || {}).map(([k, v]) => `<option value="${k}" ${k === settings.coreStyle ? 'selected' : ''}>${v.label}</option>`).join('');
     $('#keepAwake').checked = settings.keepAwake; $('#reduceMotion').checked = settings.reduceMotion;
   }
   $('#sens').addEventListener('input', (e) => { settings.sensitivity = Number(e.target.value); $('#sensVal').textContent = settings.sensitivity.toFixed(2); saveSettings(); updateWakeThreshold(); renderWakeMode(); });
   $('#chime').addEventListener('change', (e) => { settings.chime = e.target.checked; saveSettings(); if (settings.chime) chime(true); });
+  $('#followUp').addEventListener('change', (e) => { settings.followUp = e.target.checked; saveSettings(); });
   $('#rate').addEventListener('input', (e) => { settings.rate = Number(e.target.value); $('#rateVal').textContent = `${settings.rate}×`; saveSettings(); });
   $('#voice').addEventListener('change', (e) => { settings.voice = e.target.value; saveSettings(); });
   $('#testVoice').addEventListener('click', () => { stopSpeaking(); clearSay(); speakQueue.push(`Hello ${cfg.owner || 'Boss'}, this is how I sound.`, 'en-IN'); speakQueue.push('नमस्ते, मैं जार्विस हूँ।', 'hi-IN'); });
