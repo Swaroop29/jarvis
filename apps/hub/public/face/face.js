@@ -128,11 +128,27 @@
   function pickVoice(lang) {
     const base = lang.split('-')[0];
     if (settings.voice && base === 'en') { const v = voices.find((x) => x.name === settings.voice); if (v) return v; }
+    // For Hindi prefer Google's voice: it reads English words properly. Windows' own Hindi
+    // voices (Hemant, Kalpana) spell English words out letter by letter.
+    if (base === 'hi') { const g = voices.find((v) => /^hi/i.test(v.lang) && /google/i.test(v.name)); if (g) return g; }
     return voices.find((v) => v.lang === lang) || voices.find((v) => v.lang.replace('_', '-') === lang)
       || (base === 'en' && (voices.find((v) => v.lang === 'en-GB') || voices.find((v) => /^en/.test(v.lang))))
       || voices.find((v) => v.lang.startsWith(base)) || null;
   }
   let speakEnergy = 0; // drives the core while speaking
+  const DEVA = /[\u0900-\u097F]/, LATIN = /[A-Za-z]/;
+  const mixedScript = (t) => DEVA.test(t) && /[A-Za-z]{2,}/.test(t);
+  // Groups words into runs of one script; numbers and punctuation stay with their neighbours.
+  function scriptRuns(text) {
+    const runs = [];
+    for (const w of text.split(/\s+/).filter(Boolean)) {
+      const lang = DEVA.test(w) ? 'hi-IN' : LATIN.test(w) ? 'en-IN' : null;
+      const last = runs[runs.length - 1];
+      if (last && (!lang || !last.lang || lang === last.lang)) { last.text += ' ' + w; last.lang = last.lang || lang; }
+      else runs.push({ text: w, lang });
+    }
+    return runs.map((r) => ({ text: r.text, lang: r.lang || 'hi-IN' }));
+  }
   const speakQueue = (() => {
     const q = []; let active = null; const keep = []; // keep: avoids Chrome dropping utterances (GC bug)
     function render(text) {
@@ -173,7 +189,14 @@
       synth.speak(u);
     }
     return {
-      push(text, lang) { if (text && text.trim()) { q.push({ text: text.trim(), lang }); next(); } },
+      push(text, lang) {
+        if (!text || !text.trim()) return;
+        // A sentence mixing Hindi and English: unless the Hindi voice copes with English
+        // (Google's does), speak each part with the matching voice so nothing gets spelled out.
+        const runs = mixedScript(text) && !/google/i.test(pickVoice('hi-IN')?.name || '') ? scriptRuns(text) : [{ text, lang }];
+        for (const r of runs) q.push({ text: r.text.trim(), lang: r.lang });
+        next();
+      },
       clear() { q.length = 0; active = null; keep.length = 0; if (synth) synth.cancel(); },
       busy: () => Boolean(active || q.length),
     };
