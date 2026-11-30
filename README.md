@@ -3,8 +3,8 @@
 A personal assistant whose brain and face live on an always-on old Android phone (a Vivo 1726),
 with every other device as a spoke. Design: see the "Jarvis — HLD & LLD Design Doc".
 
-**Phase 1 (this version):** the hub, the animated Jarvis face, wake word ("Jarvis, …"), spoken
-replies in English / Hindi / Hinglish, a device registry with an admin panel, and a model
+**Phase 1 (this version):** the hub, the animated Jarvis face, an on-device "Hey Jarvis" wake word,
+streamed spoken replies in English / Hindi / Hinglish, follow-up listening, a device registry with an admin panel, and a model
 switcher (Claude via your Pro login by default, free models as fallback).
 
 ## What's inside
@@ -31,7 +31,9 @@ start-windows.bat             double-click to run on the laptop
 2. Double-click `start-windows.bat`. The first run creates `.env` and opens it: set `ADMIN_PASSWORD`, save, run it again.
 3. The admin panel opens at http://localhost:8787/admin/. Sign in.
 4. Press **Pair** on "Windows laptop", copy the link, open it in **Chrome**, and tap the screen.
-5. Say "Jarvis, what's the time?" or type a question.
+5. Say "Hey Jarvis, what's the time?" or type a question.
+6. Optional: copy `config/jarvis.local.example.yaml` to `config/jarvis.local.yaml` and set your name
+   and city (with latitude and longitude) for greetings and weather. It reloads without a restart.
 
 To use Claude (your Pro plan, no API cost): install Claude Code
 (`irm https://claude.ai/install.ps1 | iex` in PowerShell), run `claude` once and log in.
@@ -52,11 +54,16 @@ Until then, pick **Test echo** in the Brain menu, or add a free Gemini key to `.
 - Say **"Hey Jarvis"**, wait for the chime, then speak. Or tap the glowing core, or type.
 - The wake word runs on the device itself (openWakeWord in the browser), so it listens without gaps and
   needs no internet. Only the command after it uses Chrome's speech recognition.
-- Say "Hey Jarvis" while it is talking to interrupt it. Say or type "stop" to silence it.
+- **Follow-up:** after an answer Jarvis keeps listening for about 6 seconds (status "Go on…"), so you
+  can carry on without the wake word. Turn it off in Settings → Wake word.
+- **Interrupt:** say "Hey Jarvis" while it is talking, or tap the core or the mic. To just silence it,
+  say or type "stop", or press Esc.
+- **Languages:** reply language follows yours; say "switch to English" or "Hindi mein bolo" to change.
+  Sentences that mix Hindi and English are spoken with the right voice for each part.
 - Time, date, weather and greetings are answered instantly without calling a model.
 - Claude's replies are streamed: Jarvis starts speaking at the first sentence.
-- Settings (gear icon): wake sensitivity with a live meter, chime, voice and speed, keep screen on,
-  lighter animation for older phones. Speed mode (Brain card) sends short questions to Haiku.
+- Settings (gear icon): wake sensitivity with a live meter, chime, follow-up, voice and speed,
+  core look (Aurora orb, Holo sphere, HUD rings), keep screen on, lighter animation for older phones. Speed mode (Brain card) sends short questions to Haiku.
 
 The wake-word models and the browser ONNX runtime are downloaded by `npm install` (or `npm run wake-files`)
 into `apps/hub/public/wake/` and `apps/hub/public/vendor/`. They are not stored in this repo: the
@@ -99,6 +106,19 @@ name or phone number). Knowing a device id does not let anyone connect; that nee
 - Voice input uses Chrome's speech recognition (online, free). It needs `localhost` or HTTPS, which is why the Vivo opens `http://localhost:8787`. For the iPhone, use Tailscale with HTTPS (Phase 4).
 - The Vivo runs Android 8.1 and Chrome 138, which no longer get security updates: keep it on home Wi-Fi and don't open other sites on it.
 - Claude Code on Android uses a community workaround; if an update breaks it, Jarvis falls back to the free models.
+
+## Troubleshooting
+
+- **New admin password not accepted:** edit `.env` (not `.env.example`), check it isn't saved as
+  `.env.txt` (File Explorer → View → Show → File name extensions), then restart. The startup log prints
+  "Admin password: read from …" so you can see which file was used.
+- **"Port 8787 is busy":** Jarvis is already running in another window. Close it or use that one.
+- **English words spelled out letter by letter:** a Windows Hindi voice is speaking English. Use Chrome
+  (its Google Hindi voice reads English fine), or pick a voice in Settings → Voice.
+- **"Hey Jarvis" not heard:** watch the meter in Settings → Wake word and lower the sensitivity a little,
+  and check Chrome has microphone permission. Run `npm run wake-files` if the wake files are missing.
+- **Replies only say "Test mode":** the brain is set to Test echo, or Claude Code isn't logged in.
+  Run `claude` once in a terminal and pick a model in the Brain menu.
 
 ## Test
 
